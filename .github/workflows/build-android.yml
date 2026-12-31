@@ -17,6 +17,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Restore permanent signing key
+        env:
+          KEY: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::Add the DEBUG_KEYSTORE_BASE64 secret first"; exit 1; fi
+          mkdir -p ~/.android
+          echo "$KEY" | base64 -d > ~/.android/debug.keystore
       - run: npm install
       - run: npm run build
       - name: Create Android project
