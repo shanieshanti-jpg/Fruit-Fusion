@@ -1,3 +1,4 @@
+
 name: Build Android APK
 
 on:
@@ -12,22 +13,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unpack source zip
+      - name: Extract and locate main project
         run: |
-          if [ -f FruitFusion3D.zip ]; then
-            unzip -o FruitFusion3D.zip -x '.github/*'
+          mkdir -p extracted
+          unzip -oq FruitFusion3D.zip -d extracted
+
+          PACKAGE=""
+          while IFS= read -r file; do
+            if node -e "const p=require('./' + process.argv[1]); process.exit(p.scripts?.build ? 0 : 1)" "$file"; then
+              PACKAGE="$file"
+              break
+            fi
+          done < <(find extracted -name package.json -type f)
+
+          if [ -z "$PACKAGE" ]; then
+            echo "::error::Main package.json with build script not found"
+            exit 1
           fi
 
-          if [ ! -f package.json ]; then
-            PKG_DIR=$(find . -mindepth 2 -maxdepth 6 -type f -name package.json -print -quit | xargs -r dirname)
-            if [ -z "$PKG_DIR" ]; then
-              echo "::error::package.json not found in ZIP"
-              exit 1
-            fi
-            cp -a "$PKG_DIR"/. .
-          fi
+          PROJECT_DIR="$(dirname "$PACKAGE")"
+          echo "Using project directory: $PROJECT_DIR"
+          rsync -a --exclude='.github' "$PROJECT_DIR"/ ./
 
           test -f package.json
+          test -f scripts/build.js
+          test -f capacitor.config.json
 
       - uses: actions/setup-node@v4
         with:
@@ -42,12 +52,18 @@ jobs:
         env:
           KEY: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$KEY" ]; then echo "::error::Add the DEBUG_KEYSTORE_BASE64 secret first"; exit 1; fi
+          if [ -z "$KEY" ]; then
+            echo "::error::Add DEBUG_KEYSTORE_BASE64 secret first"
+            exit 1
+          fi
           mkdir -p ~/.android
           echo "$KEY" | base64 -d > ~/.android/debug.keystore
 
-      - run: npm install
-      - run: npm run build
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build game
+        run: npm run build
 
       - name: Create Android project
         run: |
